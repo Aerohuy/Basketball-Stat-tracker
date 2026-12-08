@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Box Score – Basketball Stat Tracker</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1b2433">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<style>
+:root{--maple:#ecd6ab;--maple2:#e0c18a;--ink:#1b2433;--paint:#2f5bd3;--made:#1f7a4d;--miss:#a8382b;--card:#f7ecd3;--mute:#6b6252;--line:#c9aa6e;
+--sb:#1b2433;--sbtxt:#ffd45e;
+font-family:Barlow,system-ui,sans-serif}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%}
+body{background:var(--maple);color:var(--ink);touch-action:manipulation;user-select:none;-webkit-user-select:none;padding-top:env(safe-area-inset-top,0px)}
+.num,h1,h2,.tab{font-family:'Barlow Condensed',Impact,sans-serif}
+main{padding:0 12px calc(86px + env(safe-area-inset-bottom,0px));max-width:560px;margin:0 auto}
+.view{display:none}.view.on{display:block}
+/* scoreboard */
+.sb{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--sb);color:#fff;margin:0 -12px;padding:10px 16px 12px;display:flex;align-items:center;gap:16px;border-bottom:4px solid var(--paint)}
+.sb .pts{font-size:84px;line-height:.8;color:var(--sbtxt);font-weight:700;min-width:96px;text-align:center}
+.sb .pts small{display:block;font-size:15px;letter-spacing:.08em;color:#fff;opacity:.7;margin-top:6px;font-weight:600}
+.pcts{flex:1;display:grid;gap:4px}
+.pcts div{display:flex;justify-content:space-between;align-items:baseline;font-size:15px}
+.pcts b{font-family:'Barlow Condensed';font-size:26px;color:var(--sbtxt);font-weight:700}
+.pcts span{opacity:.85}
+/* shooting */
+.shoot{margin-top:12px;display:grid;gap:8px}
+.srow{display:grid;grid-template-columns:62px 1fr 1fr;gap:8px;align-items:stretch}
+.srow .lbl{display:flex;flex-direction:column;justify-content:center;font-family:'Barlow Condensed';font-size:26px;font-weight:700;line-height:1}
+.lbl small{font-family:Barlow;font-size:12px;color:var(--mute);font-weight:500;margin-top:3px}
+button{font:inherit;border:0;cursor:pointer;color:inherit}
+.shot{height:68px;border-radius:14px;font-family:'Barlow Condensed';font-size:24px;font-weight:700;color:#fff;box-shadow:0 3px 0 rgba(0,0,0,.25);transition:transform .06s}
+.shot:active{transform:translateY(3px);box-shadow:0 0 0 rgba(0,0,0,.25)}
+.shot.m{background:var(--made)}.shot.x{background:var(--miss)}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
+.stat{background:var(--card);border:2px solid var(--line);border-radius:14px;height:84px;display:flex;flex-direction:column;align-items:center;justify-content:center;transition:transform .06s,background .1s}
+.stat:active{transform:scale(.96);background:var(--maple2)}
+.stat .num{font-size:38px;line-height:1;font-weight:700}
+.stat span{font-size:13px;font-weight:600;color:var(--mute);margin-top:2px}
+.bar{display:flex;gap:8px;margin-top:14px}
+.btn{flex:1;height:54px;border-radius:14px;font-weight:600;font-size:17px;background:var(--card);border:2px solid var(--ink)}
+.btn.pri{background:var(--paint);color:#fff;border-color:var(--paint)}
+.btn.sm{height:42px;font-size:15px;flex:none;padding:0 14px}
+.btn:disabled{opacity:.4}
+/* tabs */
+nav{position:fixed;left:0;right:0;bottom:0;background:var(--ink);display:flex;padding-bottom:env(safe-area-inset-bottom,0px);z-index:9}
+.tab{flex:1;height:60px;background:none;color:#fff;opacity:.6;font-size:20px;font-weight:600;letter-spacing:.04em}
+.tab.on{opacity:1;color:var(--sbtxt);box-shadow:inset 0 3px 0 var(--sbtxt)}
+h1{font-size:30px;margin:18px 0 8px}
+h2{font-size:22px;margin:18px 0 6px}
+.card{background:var(--card);border:2px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:10px}
+.avg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;text-align:center}
+.avg div{background:var(--card);border:2px solid var(--line);border-radius:12px;padding:8px 2px}
+.avg b{display:block;font-family:'Barlow Condensed';font-size:28px;line-height:1}
+.avg span{font-size:12px;color:var(--mute);font-weight:600}
+.game{display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer}
+.game .big{font-family:'Barlow Condensed';font-size:40px;font-weight:700;line-height:1}
+.game small{color:var(--mute)}
+.det{margin-top:10px;border-top:2px dashed var(--line);padding-top:10px;display:none;font-size:15px}
+.det.open{display:block}
+.det table{width:100%;border-collapse:collapse}.det td{padding:3px 0}.det td:last-child{text-align:right;font-weight:600}
+.empty{color:var(--mute);text-align:center;padding:30px 10px}
+input,textarea{font:inherit;width:100%;padding:13px 12px;border:2px solid var(--line);border-radius:12px;background:#fffaf0;color:var(--ink);margin-bottom:8px;user-select:text;-webkit-user-select:text}
+dialog{border:0;border-radius:18px;padding:18px;width:min(92vw,420px);background:var(--maple);color:var(--ink)}
+dialog::backdrop{background:rgba(0,0,0,.5)}
+.wl{display:flex;gap:8px;margin-bottom:8px}
+.wl button{flex:1;height:52px;border-radius:12px;border:2px solid var(--line);background:#fffaf0;font-family:'Barlow Condensed';font-size:24px;font-weight:700}
+.wl button.on[data-r=W]{background:var(--made);border-color:var(--made);color:#fff}
+.wl button.on[data-r=L]{background:var(--miss);border-color:var(--miss);color:#fff}
+.sc{display:flex;gap:8px;align-items:center}.sc input{text-align:center}
+.badge{display:inline-block;min-width:22px;text-align:center;padding:0 6px;border-radius:6px;color:#fff;font-family:'Barlow Condensed';font-weight:700;font-size:16px;margin-right:6px}
+.badge.W{background:var(--made)}.badge.L{background:var(--miss)}
+.note{font-size:14px;color:var(--mute);line-height:1.45}
+code{background:#fffaf0;padding:1px 5px;border-radius:5px;user-select:text}
+pre{background:#fffaf0;border-radius:10px;padding:10px;overflow-x:auto;font-size:12px;user-select:text}
+.msg{font-size:14px;margin:6px 0;min-height:20px;font-weight:600}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<!-- TRACK -->
+<section id="v-track" class="view on">
+  <div class="sb">
+    <div class="num pts"><span id="pts">0</span><small>POINTS</small></div>
+    <div class="pcts">
+      <div><span>FG</span><b id="fg">0/0 · 0%</b></div>
+      <div><span>3PT</span><b id="tp">0/0 · 0%</b></div>
+      <div><span>FT</span><b id="ft">0/0 · 0%</b></div>
+    </div>
+  </div>
+  <div class="shoot">
+    <div class="srow"><div class="lbl">2PT<small>2 pts</small></div><button class="shot m" data-a="m2">Made</button><button class="shot x" data-a="x2">Missed</button></div>
+    <div class="srow"><div class="lbl">3PT<small>3 pts</small></div><button class="shot m" data-a="m3">Made</button><button class="shot x" data-a="x3">Missed</button></div>
+    <div class="srow"><div class="lbl">FT<small>1 pt</small></div><button class="shot m" data-a="ftm">Made</button><button class="shot x" data-a="ftx">Missed</button></div>
+  </div>
+  <div class="grid" id="grid"></div>
+  <div class="bar">
+    <button class="btn" id="undo">Undo</button>
+    <button class="btn" id="reset">Clear</button>
+    <button class="btn pri" id="save">Save game</button>
+  </div>
+</section>
+
+<!-- GAMES -->
+<section id="v-games" class="view">
+  <h1>Season</h1>
+  <div class="avg" id="season"></div>
+  <h2>Game log</h2>
+  <div id="log"></div>
+</section>
+
+<!-- ACCOUNT -->
+<section id="v-acct" class="view">
+  <h1>Account &amp; sync</h1>
+  <div class="card" id="acctCard"></div>
+  <h2>Backup</h2>
+  <div class="bar" style="margin-top:0">
+    <button class="btn" id="exp">Export</button>
+    <button class="btn" id="imp">Import</button>
+  </div>
+  <input type="file" id="file" accept=".json" hidden>
+  <p class="note">Games are always saved on this device. Signing in copies them to your account so every phone sees the same log.</p>
+</section>
+</main>
+
+<nav>
+  <button class="tab on" data-v="track">TRACK</button>
+  <button class="tab" data-v="games">GAMES</button>
+  <button class="tab" data-v="acct">ACCOUNT</button>
+</nav>
+
+<dialog id="dlg">
+  <h2 style="margin-top:0">Save this game</h2>
+  <input id="opp" placeholder="Opponent (optional)" autocomplete="off">
+  <input id="date" type="date">
+  <div class="wl" id="wl"><button data-r="W">WIN</button><button data-r="L">LOSS</button></div>
+  <div class="sc"><input id="us" type="number" inputmode="numeric" placeholder="Our score"><input id="them" type="number" inputmode="numeric" placeholder="Their score"></div>
+  <textarea id="notes" rows="2" placeholder="Notes (optional)"></textarea>
+  <div class="bar"><button class="btn" id="cancel">Cancel</button><button class="btn pri" id="confirm">Save</button></div>
+</dialog>
+
+<script>
+/* ===== Optional cloud sync (Supabase). See README for setup. =====
+   Leave blank to run on-device only. The anon key is safe to publish
+   as long as row level security is on (SQL is in the README). */
+const SUPABASE_URL = "";
+const SUPABASE_ANON_KEY = "";
+
+const $ = s => document.querySelector(s);
+const KEY_LIVE = "bs_live", KEY_GAMES = "bs_games";
+const BLANK = {fgm:0,fga:0,tpm:0,tpa:0,ftm:0,fta:0,oreb:0,dreb:0,ast:0,stl:0,blk:0,tov:0,pf:0};
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } };
+const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch {} };
+
+let live = {...BLANK, ...load(KEY_LIVE, {})};
+let hist = [];
+let games = load(KEY_GAMES, []);
+
+const ACTIONS = {
+  m2:{fgm:1,fga:1}, x2:{fga:1},
+  m3:{fgm:1,fga:1,tpm:1,tpa:1}, x3:{fga:1,tpa:1},
+  ftm:{ftm:1,fta:1}, ftx:{fta:1},
+  oreb:{oreb:1}, dreb:{dreb:1}, ast:{ast:1}, stl:{stl:1}, blk:{blk:1}, tov:{tov:1}, pf:{pf:1}
+};
+const OTHERS = [["oreb","Off reb"],["dreb","Def reb"],["ast","Assists"],["stl","Steals"],["blk","Blocks"],["tov","Turnovers"],["pf","Fouls"]];
+
+const pts = s => 2 * (s.fgm - s.tpm) + 3 * s.tpm + s.ftm;   // points are always computed
+const pct = (m, a) => a ? Math.round(m / a * 100) + "%" : "0%";
+const reb = s => s.oreb + s.dreb;
+
+function renderLive() {
+  $("#pts").textContent = pts(live);
+  $("#fg").textContent = `${live.fgm}/${live.fga} · ${pct(live.fgm, live.fga)}`;
+  $("#tp").textContent = `${live.tpm}/${live.tpa} · ${pct(live.tpm, live.tpa)}`;
+  $("#ft").textContent = `${live.ftm}/${live.fta} · ${pct(live.ftm, live.fta)}`;
+  $("#grid").innerHTML = OTHERS.map(([k, n]) => `<button class="stat" data-a="${k}"><div class="num">${live[k]}</div><span>${n}</span></button>`).join("")
+    + `<div class="stat" style="background:none;border-style:dashed"><div class="num">${reb(live)}</div><span>Total reb</span></div>`;
+  $("#undo").disabled = !hist.length;
+  store(KEY_LIVE, live);
+}
+function act(a) {
+  hist.push({...live}); if (hist.length > 60) hist.shift();
+  for (const [k, v] of Object.entries(ACTIONS[a])) live[k] += v;
+  if (navigator.vibrate) navigator.vibrate(12);
+  renderLive();
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-a]"); if (b) act(b.dataset.a);
+});
+$("#undo").onclick = () => { if (hist.length) { live = hist.pop(); renderLive(); } };
+$("#reset").onclick = () => {
+  if (!confirm("Clear all stats for this game?")) return;
+  hist.push({...live}); live = {...BLANK}; renderLive();
+};
+
+/* tabs */
+document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
+  document.querySelectorAll(".tab").forEach(x => x.classList.toggle("on", x === t));
+  document.querySelectorAll(".view").forEach(v => v.classList.toggle("on", v.id === "v-" + t.dataset.v));
+  window.scrollTo(0, 0);
+  if (t.dataset.v === "games") renderGames();
+  if (t.dataset.v === "acct") renderAcct();
+});
+
+/* save game */
+const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+$("#save").onclick = () => {
+  if (!live.fga && !live.fta && !reb(live) && !live.ast && !live.stl && !live.blk && !live.tov && !live.pf) { alert("Nothing to save yet. Track some stats first."); return; }
+  $("#date").value = today(); $("#opp").value = ""; $("#notes").value = ""; $("#us").value = ""; $("#them").value = ""; setRes("");
+  $("#dlg").showModal();
+};
+let res = "";
+const setRes = r => { res = r; document.querySelectorAll("#wl button").forEach(b => b.classList.toggle("on", b.dataset.r === r)); };
+document.querySelectorAll("#wl button").forEach(b => b.onclick = () => setRes(res === b.dataset.r ? "" : b.dataset.r));
+const autoRes = () => { const u = $("#us").value, t = $("#them").value; if (u !== "" && t !== "" && +u !== +t) setRes(+u > +t ? "W" : "L"); };
+$("#us").oninput = autoRes; $("#them").oninput = autoRes;
+$("#cancel").onclick = () => $("#dlg").close();
+$("#confirm").onclick = async () => {
+  const g = { id: (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(16).slice(2)),
+    date: $("#date").value || today(), opp: $("#opp").value.trim(), notes: $("#notes").value.trim(),
+    result: res, us: $("#us").value === "" ? null : +$("#us").value, them: $("#them").value === "" ? null : +$("#them").value, stats: {...live}, ts: Date.now() };
+  games.unshift(g); store(KEY_GAMES, games);
+  live = {...BLANK}; hist = []; renderLive();
+  $("#dlg").close();
+  document.querySelector('.tab[data-v="games"]').click();
+  pushGame(g);
+};
+
+/* games view */
+function totals(list) {
+  const t = {...BLANK, pts: 0}; list.forEach(g => { for (const k in BLANK) t[k] += g.stats[k] || 0; t.pts += pts(g.stats); }); return t;
+}
+function renderGames() {
+  const n = games.length, t = totals(games), av = v => n ? (v / n).toFixed(1) : "0.0";
+  $("#season").innerHTML = [
+    [(games.filter(g => g.result === "W").length) + "-" + (games.filter(g => g.result === "L").length), "Record"], [av(t.pts), "PPG"], [av(reb(t)), "RPG"], [av(t.ast), "APG"],
+    [pct(t.fgm, t.fga), "FG%"], [pct(t.tpm, t.tpa), "3P%"], [pct(t.ftm, t.fta), "FT%"], [av(t.stl + t.blk), "STL+BLK"]
+  ].map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join("");
+  $("#log").innerHTML = n ? games.map(g => {
+    const s = g.stats, d = new Date(g.date + "T12:00:00").toLocaleDateString(undefined, {month: "short", day: "numeric", year: "numeric"});
+    return `<div class="card" data-id="${g.id}">
+      <div class="game"><div>${g.result ? `<span class="badge ${g.result}">${g.result}</span>` : ""}<b>${g.opp ? "vs " + esc(g.opp) : "Game"}</b>${g.us != null && g.them != null ? ` <small>${g.us}-${g.them}</small>` : ""}<br><small>${d} · ${s.fgm}/${s.fga} FG · ${reb(s)} reb · ${s.ast} ast</small></div><div class="big">${pts(s)}</div></div>
+      <div class="det"><table>
+        <tr><td>Points</td><td>${pts(s)}</td></tr>
+        <tr><td>FG</td><td>${s.fgm}/${s.fga} (${pct(s.fgm, s.fga)})</td></tr>
+        <tr><td>3PT</td><td>${s.tpm}/${s.tpa} (${pct(s.tpm, s.tpa)})</td></tr>
+        <tr><td>FT</td><td>${s.ftm}/${s.fta} (${pct(s.ftm, s.fta)})</td></tr>
+        <tr><td>Rebounds</td><td>${reb(s)} (${s.oreb} off, ${s.dreb} def)</td></tr>
+        <tr><td>Assists / Steals / Blocks</td><td>${s.ast} / ${s.stl} / ${s.blk}</td></tr>
+        <tr><td>Turnovers / Fouls</td><td>${s.tov} / ${s.pf}</td></tr></table>
+        ${g.notes ? `<p class="note">${esc(g.notes)}</p>` : ""}
+        <button class="btn sm del" style="margin-top:8px;color:var(--miss);border-color:var(--miss)">Delete game</button></div></div>`;
+  }).join("") : `<div class="empty">No games yet. Track a game, then tap Save game.</div>`;
+}
+const esc = s => String(s || "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+$("#log").onclick = e => {
+  const card = e.target.closest(".card"); if (!card) return;
+  if (e.target.closest(".del")) {
+    if (!confirm("Delete this game for good?")) return;
+    const id = card.dataset.id; games = games.filter(g => g.id !== id); store(KEY_GAMES, games); renderGames(); dropGame(id);
+  } else card.querySelector(".det").classList.toggle("open");
+};
+
+/* backup */
+$("#exp").onclick = () => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(games, null, 2)], {type: "application/json"}));
+  a.download = "box-score-games.json"; a.click();
+};
+$("#imp").onclick = () => $("#file").click();
+$("#file").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const arr = JSON.parse(await f.text()); if (!Array.isArray(arr)) throw 0;
+    const have = new Set(games.map(g => g.id)); let add = 0;
+    arr.forEach(g => { if (g && g.id && g.stats && !have.has(g.id)) { games.push(g); add++; pushGame(g); } });
+    games.sort((a, b) => (b.date + b.ts).localeCompare(a.date + a.ts)); store(KEY_GAMES, games);
+    alert(`Imported ${add} game${add === 1 ? "" : "s"}.`);
+  } catch { alert("That file isn’t a Box Score export."); }
+  e.target.value = "";
+};
+
+/* ===== cloud sync ===== */
+const cloudOn = !!(SUPABASE_URL && SUPABASE_ANON_KEY && window.supabase);
+const sb = cloudOn ? supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+let user = null, syncMsg = "";
+
+async function pushGame(g) {
+  if (!user) return;
+  const { error } = await sb.from("games").upsert({ id: g.id, user_id: user.id, data: g });
+  if (error) syncMsg = "Sync failed: " + error.message;
+}
+async function dropGame(id) { if (user) await sb.from("games").delete().eq("id", id); }
+async function syncAll() {
+  if (!user) return;
+  syncMsg = "Syncing…"; renderAcct();
+  const { data, error } = await sb.from("games").select("id,data");
+  if (error) { syncMsg = "Sync failed: " + error.message; renderAcct(); return; }
+  const cloud = new Map(data.map(r => [r.id, r.data])), local = new Map(games.map(g => [g.id, g]));
+  const up = [];
+  local.forEach((g, id) => { if (!cloud.has(id)) up.push({ id, user_id: user.id, data: g }); });
+  if (up.length) await sb.from("games").upsert(up);
+  cloud.forEach((g, id) => { if (!local.has(id)) local.set(id, g); });
+  games = [...local.values()].sort((a, b) => (b.date + b.ts).localeCompare(a.date + a.ts));
+  store(KEY_GAMES, games);
+  syncMsg = "Synced " + new Date().toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
+  renderAcct(); renderGames();
+}
+function renderAcct() {
+  const el = $("#acctCard");
+  if (!cloudOn) {
+    el.innerHTML = `<b>Cloud sync is off.</b><p class="note">Your games live on this device only. To see them on other devices, add a free Supabase project: paste its URL and anon key at the top of the script in <code>index.html</code> and run the SQL in the README. Until then, use Export and Import to move games between phones.</p>`;
+    return;
+  }
+  if (user) {
+    el.innerHTML = `<b>Signed in</b><p class="note">${esc(user.email)}</p><p class="msg">${esc(syncMsg)}</p>
+      <div class="bar" style="margin-top:0"><button class="btn" id="syncNow">Sync now</button><button class="btn" id="out">Sign out</button></div>`;
+    $("#syncNow").onclick = syncAll;
+    $("#out").onclick = async () => { await sb.auth.signOut(); user = null; syncMsg = ""; renderAcct(); };
+  } else {
+    el.innerHTML = `<b>Sign in to sync across devices</b>
+      <input id="em" type="email" placeholder="Email" autocomplete="email" style="margin-top:10px">
+      <input id="pw" type="password" placeholder="Password (6+ characters)" autocomplete="current-password">
+      <div class="msg" id="amsg">${esc(syncMsg)}</div>
+      <div class="bar" style="margin-top:0"><button class="btn" id="up">Create account</button><button class="btn pri" id="in">Sign in</button></div>`;
+    const say = m => $("#amsg").textContent = m;
+    $("#in").onclick = async () => {
+      const { error } = await sb.auth.signInWithPassword({ email: $("#em").value.trim(), password: $("#pw").value });
+      if (error) say(error.message);
+    };
+    $("#up").onclick = async () => {
+      const { data, error } = await sb.auth.signUp({ email: $("#em").value.trim(), password: $("#pw").value });
+      if (error) say(error.message);
+      else if (!data.session) say("Check your email to confirm, then sign in.");
+    };
+  }
+}
+if (cloudOn) {
+  sb.auth.onAuthStateChange((_e, session) => {
+    user = session ? session.user : null;
+    if (user) setTimeout(syncAll, 0); else renderAcct();
+  });
+}
+
+renderLive(); renderGames(); renderAcct();
+</script>
+</body>
+</html>
