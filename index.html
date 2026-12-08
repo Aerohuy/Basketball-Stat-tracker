@@ -164,6 +164,9 @@ pre{background:#fffaf0;border-radius:10px;padding:10px;overflow-x:auto;font-size
     <button class="btn" id="imp">Import</button>
   </div>
   <input type="file" id="file" accept=".json" hidden>
+  <h2>App</h2>
+  <div class="bar" style="margin-top:0"><button class="btn" id="reload">Reload app</button></div>
+  <p class="note">Not seeing the latest update? Reload app fetches the newest version. Your games stay saved. <span id="ver"></span></p>
   <p class="note">Games are always saved on this device. Signing in copies them to your account so every phone sees the same log.</p>
 </section>
 </main>
@@ -178,6 +181,12 @@ pre{background:#fffaf0;border-radius:10px;padding:10px;overflow-x:auto;font-size
 <div id="toast"></div>
 <dialog id="mdlg"><h2 style="margin-top:0">Move to…</h2><div id="mlist"></div><button class="btn" id="mcancel" style="width:100%">Cancel</button></dialog>
 <dialog id="sdlg"><h2 style="margin-top:0">Change scoring to…</h2><p class="note" id="snote"></p><div id="slist"><button class="btn" data-s="std">2s &amp; 3s (normal)</button><button class="btn" data-s="pick">1s &amp; 2s</button></div><button class="btn" id="scancel" style="width:100%">Cancel</button></dialog>
+<dialog id="shdlg">
+  <h2 style="margin-top:0">Game image</h2>
+  <p class="note" id="shnote">Press and hold the image to save or share it.</p>
+  <img id="shimg" alt="Game box score" style="width:100%;border-radius:12px;display:block;margin-bottom:10px">
+  <div class="bar" style="margin-top:0"><a class="btn pri" id="shdl" download="box-score.png" style="display:flex;align-items:center;justify-content:center;text-decoration:none;color:#fff">Download</a><button class="btn" id="shclose">Close</button></div>
+</dialog>
 <dialog id="edlg">
   <h2 style="margin-top:0">Edit game</h2>
   <input id="egname" placeholder="Game name (optional)" autocomplete="off">
@@ -252,7 +261,8 @@ function renderLive() {
   $("#tp").textContent = `${live.tpm}/${live.tpa} · ${pct(live.tpm, live.tpa)}`;
   $("#ft").textContent = `${live.ftm}/${live.fta} · ${pct(live.ftm, live.fta)}`;
   $("#grid").innerHTML = OTHERS.map(([k, n]) => `<button class="stat" data-a="${k}"><div class="num">${live[k]}</div><span>${n}</span></button>`).join("")
-    + `<div class="stat" style="background:none;border-style:dashed"><div class="num">${reb(live)}</div><span>Total reb</span></div>`;
+    + `<div class="stat" style="background:none;border-style:dashed"><div class="num">${reb(live)}</div><span>Total reb</span></div>`
+    + `<button class="stat" data-share style="border-style:dashed;background:none"><div class="num">↗</div><span>Share game</span></button>`;
   $("#undo").disabled = !hist.length;
   store(KEY_LIVE, live);
 }
@@ -268,6 +278,13 @@ $("#mode").onclick = e => {
   toast(RULES[mode].label + " scoring" + (live.fgm ? " (this game re-scored)" : ""));
 };
 document.addEventListener("click", e => {
+  if (e.target.closest("[data-share]")) {
+    if (!live.fga && !live.fta && !reb(live) && !live.ast && !live.stl && !live.blk && !live.tov && !live.pf) { toast("Track some stats first"); return; }
+    const t = prompt("Title for the shared image (optional)", "");
+    if (t === null) return;
+    shareGame(null, {id: "live", date: today(), name: t.trim(), opp: "", notes: "", result: "", us: null, them: null, stats: {...live}, mode, ts: Date.now()});
+    return;
+  }
   const b = e.target.closest("[data-a]"); if (b) act(b.dataset.a);
 });
 $("#undo").onclick = () => { if (hist.length) { live = hist.pop(); renderLive(); } };
@@ -360,7 +377,7 @@ function renderGames() {
         <tr><td>Assists / Steals / Blocks</td><td>${s.ast} / ${s.stl} / ${s.blk}</td></tr>
         <tr><td>Turnovers / Fouls</td><td>${s.tov} / ${s.pf}</td></tr></table>
         ${g.notes ? `<p class="note">${esc(g.notes)}</p>` : ""}
-        <div class="bar"><button class="btn sm edt">Edit</button><button class="btn sm ren">Rename</button><button class="btn sm mov">Move</button><button class="btn sm scr">Scoring</button><button class="btn sm del" style="color:var(--miss);border-color:var(--miss)">Delete</button></div></div></div>`;
+        <div class="bar"><button class="btn sm edt">Edit</button><button class="btn sm ren">Rename</button><button class="btn sm mov">Move</button><button class="btn sm scr">Scoring</button><button class="btn sm shr">Share</button><button class="btn sm del" style="color:var(--miss);border-color:var(--miss)">Delete</button></div></div></div>`;
   }).join("") : `<div class="empty">${curF === "all" ? "No games yet. Track a game, then tap Save game." : "This folder is empty. Drag games here or use Select, then Move."}</div>`;
   updateAct();
 }
@@ -433,6 +450,58 @@ $("#esave").onclick = () => {
   toast("Game updated");
 };
 
+/* ===== share a game as an image ===== */
+async function gameImage(g) {
+  try { await document.fonts.load("700 90px 'Barlow Condensed'"); await document.fonts.load("600 36px Barlow"); } catch {}
+  const W = 1080, H = 1400, c = document.createElement("canvas"); c.width = W; c.height = H;
+  const x = c.getContext("2d"), s = g.stats, r = RULES[g.mode] || RULES.std;
+  const F = (w, px) => `${w} ${px}px 'Barlow Condensed',Impact,sans-serif`, B = (w, px) => `${w} ${px}px Barlow,system-ui,sans-serif`;
+  const rr = (a, b, w, h, rad) => { x.beginPath(); x.moveTo(a + rad, b); x.arcTo(a + w, b, a + w, b + h, rad); x.arcTo(a + w, b + h, a, b + h, rad); x.arcTo(a, b + h, a, b, rad); x.arcTo(a, b, a + w, b, rad); x.closePath(); };
+  const fit = (txt, font, px, max) => { while (px > 30) { x.font = font(px); if (x.measureText(txt).width <= max) break; px -= 4; } return px; };
+  x.fillStyle = "#ecd6ab"; x.fillRect(0, 0, W, H);
+  x.fillStyle = "#1b2433"; x.fillRect(0, 0, W, 520); x.fillStyle = "#2f5bd3"; x.fillRect(0, 520, W, 14);
+  x.textBaseline = "alphabetic"; x.textAlign = "left";
+  const title = gtitle(g), tp = fit(title, p => F(700, p), 84, W - 140);
+  x.fillStyle = "#fff"; x.font = F(700, tp); x.fillText(title, 70, 135);
+  const d = new Date(g.date + "T12:00:00").toLocaleDateString(undefined, {month: "long", day: "numeric", year: "numeric"});
+  x.fillStyle = "rgba(255,255,255,.75)"; x.font = B(600, 36); x.fillText(d + (g.name && g.opp ? " · vs " + g.opp : ""), 70, 196);
+  if (g.us != null && g.them != null) {
+    x.textAlign = "right"; x.fillStyle = g.result === "L" ? "#ff8a7a" : g.result === "W" ? "#5fd89a" : "#fff"; x.font = F(700, 70);
+    x.fillText((g.result ? g.result + "  " : "") + g.us + "–" + g.them, W - 70, 205); x.textAlign = "left";
+  }
+  const P = String(pts(s, g.mode)); x.fillStyle = "#ffd45e"; x.font = F(700, 300); x.fillText(P, 62, 450);
+  const pw = x.measureText(P).width; x.fillStyle = "rgba(255,255,255,.75)"; x.font = F(600, 60); x.fillText("POINTS", 62 + pw + 30, 450);
+  if (g.mode === "pick") { x.font = B(500, 32); x.fillText("1s & 2s scoring", 62 + pw + 32, 400); }
+  const pc = (m, a) => a ? Math.round(m / a * 100) + "%" : "0%";
+  const tiles = [[s.fgm + "/" + s.fga, "FG · " + pc(s.fgm, s.fga)], [s.tpm + "/" + s.tpa, r.outer + "PT · " + pc(s.tpm, s.tpa)], [s.ftm + "/" + s.fta, "FT · " + pc(s.ftm, s.fta)],
+    [reb(s), "Rebounds"], [s.ast, "Assists"], [s.stl, "Steals"], [s.blk, "Blocks"], [s.tov, "Turnovers"], [s.pf, "Fouls"]];
+  const tw = 296, th = 220, gap = 26;
+  tiles.forEach(([v, l], i) => {
+    const a = 70 + (i % 3) * (tw + gap), b = 590 + Math.floor(i / 3) * (th + gap);
+    rr(a, b, tw, th, 26); x.fillStyle = "#f7ecd3"; x.fill(); x.lineWidth = 4; x.strokeStyle = "#c9aa6e"; x.stroke();
+    x.textAlign = "center"; x.fillStyle = "#1b2433"; x.font = F(700, 100); x.fillText(String(v), a + tw / 2, b + 125);
+    x.fillStyle = "#6b6252"; x.font = B(600, 32); x.fillText(l, a + tw / 2, b + 182);
+  });
+  x.textAlign = "center"; x.fillStyle = "#6b6252"; x.font = B(600, 30); x.fillText("Box Score", W / 2, 1368);
+  return c;
+}
+async function shareGame(id, gameObj) {
+  const g = gameObj || games.find(q => q.id === id); if (!g) return;
+  toast("Making image…");
+  const c = await gameImage(g);
+  c.toBlob(async blob => {
+    if (!blob) return toast("Couldn’t make the image");
+    const name = (gtitle(g).replace(/[^\w\- ]+/g, "").trim() || "game").replace(/\s+/g, "-") + ".png";
+    const file = new File([blob], name, {type: "image/png"});
+    if (navigator.canShare && navigator.canShare({files: [file]})) {
+      try { await navigator.share({files: [file], title: gtitle(g)}); return; } catch (err) { if (err && err.name === "AbortError") return; }
+    }
+    if ($("#shimg").dataset.u) URL.revokeObjectURL($("#shimg").dataset.u);
+    const u = URL.createObjectURL(blob); $("#shimg").dataset.u = u; $("#shimg").src = u; $("#shdl").href = u; $("#shdl").download = name; $("#shdlg").showModal();
+  }, "image/png");
+}
+$("#shclose").onclick = () => $("#shdlg").close();
+
 let scoring = [];
 function openScoring(ids) {
   scoring = ids;
@@ -458,6 +527,7 @@ $("#log").addEventListener("click", e => {
   if (e.target.closest(".mov")) return openMove([id]);
   if (e.target.closest(".scr")) return openScoring([id]);
   if (e.target.closest(".edt")) return openEdit(id);
+  if (e.target.closest(".shr")) return shareGame(id);
   if (selMode) { picked.has(id) ? picked.delete(id) : picked.add(id); renderGames(); return; }
   card.querySelector(".det").classList.toggle("open");
 });
@@ -523,6 +593,20 @@ function endDrag(e, drop) {
 }
 document.addEventListener("pointerup", e => endDrag(e, true));
 document.addEventListener("pointercancel", e => endDrag(e, false));
+
+/* reload to the newest version */
+const APP_VERSION = "2026-12-08e";
+$("#ver").textContent = "Version " + APP_VERSION + ".";
+$("#reload").onclick = reloadApp;
+async function reloadApp() {
+  toast("Getting the latest version…");
+  try {
+    if (window.caches) for (const k of await caches.keys()) await caches.delete(k);
+    if (navigator.serviceWorker) for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
+    await fetch(location.pathname, {cache: "reload"});
+  } catch {}
+  location.reload();
+}
 
 /* backup */
 $("#exp").onclick = () => {
