@@ -95,7 +95,7 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
 .ghost{position:fixed;z-index:50;pointer-events:none;padding:10px 14px;border-radius:12px;background:var(--ink);color:#fff;font-weight:600;box-shadow:0 6px 18px rgba(0,0,0,.35);transform:translate(-50%,-130%)}
 .actbar{position:fixed;left:0;right:0;bottom:calc(60px + env(safe-area-inset-bottom,0px));z-index:8;background:var(--maple2);padding:8px 12px;display:none;gap:8px;align-items:center;border-top:2px solid var(--ink)}
 .selmode .actbar{display:flex}
-#mlist{display:grid;gap:8px;margin-bottom:8px}
+#mlist,#slist{display:grid;gap:8px;margin-bottom:8px}
 #toast{position:fixed;left:50%;bottom:calc(130px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:20px;font-weight:600;opacity:0;pointer-events:none;transition:opacity .2s;z-index:60;white-space:nowrap}
 #toast.on{opacity:1}
 select{font:inherit;width:100%;padding:13px 12px;border:2px solid var(--line);border-radius:12px;background:#fffaf0;color:var(--ink);margin-bottom:8px}
@@ -164,9 +164,10 @@ pre{background:#fffaf0;border-radius:10px;padding:10px;overflow-x:auto;font-size
   <button class="tab" data-v="acct">ACCOUNT</button>
 </nav>
 
-<div class="actbar" id="actbar"><b id="pcount" style="flex:1"></b><button class="btn sm" id="sa">All</button><button class="btn sm" id="mv">Move</button><button class="btn sm" id="dl" style="color:var(--miss);border-color:var(--miss)">Delete</button></div>
+<div class="actbar" id="actbar"><b id="pcount" style="flex:1"></b><button class="btn sm" id="sa">All</button><button class="btn sm" id="mv">Move</button><button class="btn sm" id="sc">Scoring</button><button class="btn sm" id="dl" style="color:var(--miss);border-color:var(--miss)">Delete</button></div>
 <div id="toast"></div>
 <dialog id="mdlg"><h2 style="margin-top:0">Move to…</h2><div id="mlist"></div><button class="btn" id="mcancel" style="width:100%">Cancel</button></dialog>
+<dialog id="sdlg"><h2 style="margin-top:0">Change scoring to…</h2><p class="note" id="snote"></p><div id="slist"><button class="btn" data-s="std">2s &amp; 3s (normal)</button><button class="btn" data-s="pick">1s &amp; 2s</button></div><button class="btn" id="scancel" style="width:100%">Cancel</button></dialog>
 <dialog id="dlg">
   <h2 style="margin-top:0">Save this game</h2>
   <input id="gname" placeholder="Game name (optional)" autocomplete="off">
@@ -300,7 +301,7 @@ function updateAct() {
   document.body.classList.toggle("selmode", selMode);
   $("#selbtn").textContent = selMode ? "Done" : "Select";
   $("#pcount").textContent = picked.size + " selected";
-  $("#mv").disabled = $("#dl").disabled = !picked.size;
+  $("#mv").disabled = $("#dl").disabled = $("#sc").disabled = !picked.size;
   $("#hint").textContent = selMode ? "Tap games to select them, then Move or Delete." : "Tip: press and hold a game, then drag it onto a folder at the top.";
 }
 function seasonOuter(list) {
@@ -336,7 +337,7 @@ function renderGames() {
         <tr><td>Assists / Steals / Blocks</td><td>${s.ast} / ${s.stl} / ${s.blk}</td></tr>
         <tr><td>Turnovers / Fouls</td><td>${s.tov} / ${s.pf}</td></tr></table>
         ${g.notes ? `<p class="note">${esc(g.notes)}</p>` : ""}
-        <div class="bar"><button class="btn sm ren">Rename</button><button class="btn sm mov">Move</button><button class="btn sm del" style="color:var(--miss);border-color:var(--miss)">Delete</button></div></div></div>`;
+        <div class="bar"><button class="btn sm ren">Rename</button><button class="btn sm mov">Move</button><button class="btn sm scr">Scoring</button><button class="btn sm del" style="color:var(--miss);border-color:var(--miss)">Delete</button></div></div></div>`;
   }).join("") : `<div class="empty">${curF === "all" ? "No games yet. Track a game, then tap Save game." : "This folder is empty. Drag games here or use Select, then Move."}</div>`;
   updateAct();
 }
@@ -373,6 +374,22 @@ $("#mlist").onclick = e => {
 };
 $("#mcancel").onclick = () => $("#mdlg").close();
 
+let scoring = [];
+function openScoring(ids) {
+  scoring = ids;
+  const cur = new Set(ids.map(id => (games.find(g => g.id === id) || {}).mode === "pick" ? "pick" : "std"));
+  $("#snote").textContent = ids.length > 1 ? `${ids.length} games selected. Their points will be recalculated.` : `This game is currently ${RULES[[...cur][0]].label}. Its points will be recalculated.`;
+  $("#sdlg").showModal();
+}
+$("#slist").onclick = e => {
+  const b = e.target.closest("[data-s]"); if (!b) return;
+  const m = b.dataset.s;
+  games.forEach(g => { if (scoring.includes(g.id)) { g.mode = m; g.upd = Date.now(); pushGame(g); } });
+  store(KEY_GAMES, games); picked.clear(); selMode = false; $("#sdlg").close(); renderGames();
+  toast(`Set ${scoring.length} game${scoring.length > 1 ? "s" : ""} to ${RULES[m].label}`);
+};
+$("#scancel").onclick = () => $("#sdlg").close();
+
 let justDragged = false;
 $("#log").addEventListener("click", e => {
   if (justDragged) return;
@@ -380,6 +397,7 @@ $("#log").addEventListener("click", e => {
   if (e.target.closest(".del")) return deleteGames([id]);
   if (e.target.closest(".ren")) { const g = games.find(x => x.id === id); const nm = prompt("Game name", g.name || ""); if (nm !== null) editGame(id, {name: nm.trim()}); return; }
   if (e.target.closest(".mov")) return openMove([id]);
+  if (e.target.closest(".scr")) return openScoring([id]);
   if (selMode) { picked.has(id) ? picked.delete(id) : picked.add(id); renderGames(); return; }
   card.querySelector(".det").classList.toggle("open");
 });
@@ -401,6 +419,7 @@ $("#fact").onclick = e => {
 $("#selbtn").onclick = () => { selMode = !selMode; picked.clear(); renderGames(); };
 $("#sa").onclick = () => { visible().forEach(g => picked.add(g.id)); renderGames(); };
 $("#mv").onclick = () => openMove([...picked]);
+$("#sc").onclick = () => openScoring([...picked]);
 $("#dl").onclick = () => deleteGames([...picked]);
 
 /* press-and-hold drag onto a folder chip (works with finger or mouse) */
