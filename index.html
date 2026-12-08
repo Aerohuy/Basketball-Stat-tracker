@@ -37,6 +37,10 @@ button{font:inherit;border:0;cursor:pointer;color:inherit}
 .shot{height:68px;border-radius:14px;font-family:'Barlow Condensed';font-size:24px;font-weight:700;color:#fff;box-shadow:0 3px 0 rgba(0,0,0,.25);transition:transform .06s}
 .shot:active{transform:translateY(3px);box-shadow:0 0 0 rgba(0,0,0,.25)}
 .shot.m{background:var(--made)}.shot.x{background:var(--miss)}
+.mode{display:flex;gap:0;margin-top:12px;border:2px solid var(--ink);border-radius:12px;overflow:hidden}
+.mode button{flex:1;height:40px;background:var(--card);font-weight:600;font-size:15px}
+.mode button+button{border-left:2px solid var(--ink)}
+.mode button.on{background:var(--ink);color:#fff}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
 .stat{background:var(--card);border:2px solid var(--line);border-radius:14px;height:84px;display:flex;flex-direction:column;align-items:center;justify-content:center;transition:transform .06s,background .1s}
 .stat:active{transform:scale(.96);background:var(--maple2)}
@@ -110,13 +114,16 @@ pre{background:#fffaf0;border-radius:10px;padding:10px;overflow-x:auto;font-size
     <div class="num pts"><span id="pts">0</span><small>POINTS</small></div>
     <div class="pcts">
       <div><span>FG</span><b id="fg">0/0 · 0%</b></div>
-      <div><span>3PT</span><b id="tp">0/0 · 0%</b></div>
+      <div><span id="tpl">3PT</span><b id="tp">0/0 · 0%</b></div>
       <div><span>FT</span><b id="ft">0/0 · 0%</b></div>
     </div>
   </div>
+  <div class="mode" id="mode" role="group" aria-label="Scoring">
+    <button data-mode="std">2s &amp; 3s</button><button data-mode="pick">1s &amp; 2s</button>
+  </div>
   <div class="shoot">
-    <div class="srow"><div class="lbl">2PT<small>2 pts</small></div><button class="shot m" data-a="m2">Made</button><button class="shot x" data-a="x2">Missed</button></div>
-    <div class="srow"><div class="lbl">3PT<small>3 pts</small></div><button class="shot m" data-a="m3">Made</button><button class="shot x" data-a="x3">Missed</button></div>
+    <div class="srow"><div class="lbl"><span id="l2">2PT</span><small id="s2">2 pts</small></div><button class="shot m" data-a="m2">Made</button><button class="shot x" data-a="x2">Missed</button></div>
+    <div class="srow"><div class="lbl"><span id="l3">3PT</span><small id="s3">3 pts</small></div><button class="shot m" data-a="m3">Made</button><button class="shot x" data-a="x3">Missed</button></div>
     <div class="srow"><div class="lbl">FT<small>1 pt</small></div><button class="shot m" data-a="ftm">Made</button><button class="shot x" data-a="ftx">Missed</button></div>
   </div>
   <div class="grid" id="grid"></div>
@@ -199,12 +206,21 @@ const ACTIONS = {
 };
 const OTHERS = [["oreb","Off reb"],["dreb","Def reb"],["ast","Assists"],["stl","Steals"],["blk","Blocks"],["tov","Turnovers"],["pf","Fouls"]];
 
-const pts = s => 2 * (s.fgm - s.tpm) + 3 * s.tpm + s.ftm;   // points are always computed
+const KEY_MODE = "bs_mode";
+const RULES = { std: { inner: 2, outer: 3, label: "2s & 3s" }, pick: { inner: 1, outer: 2, label: "1s & 2s" } };
+let mode = load(KEY_MODE, "std"); if (!RULES[mode]) mode = "std";
+const pts = (s, m) => { const r = RULES[m] || RULES.std; return r.inner * (s.fgm - s.tpm) + r.outer * s.tpm + s.ftm; };   // points are always computed
+const outerName = m => (RULES[m] || RULES.std).outer + "PT";
 const pct = (m, a) => a ? Math.round(m / a * 100) + "%" : "0%";
 const reb = s => s.oreb + s.dreb;
 
 function renderLive() {
-  $("#pts").textContent = pts(live);
+  const r = RULES[mode];
+  document.querySelectorAll("#mode button").forEach(b => b.classList.toggle("on", b.dataset.mode === mode));
+  $("#l2").textContent = r.inner + "PT"; $("#s2").textContent = r.inner + (r.inner === 1 ? " pt" : " pts");
+  $("#l3").textContent = r.outer + "PT"; $("#s3").textContent = r.outer + " pts";
+  $("#tpl").textContent = r.outer + "PT";
+  $("#pts").textContent = pts(live, mode);
   $("#fg").textContent = `${live.fgm}/${live.fga} · ${pct(live.fgm, live.fga)}`;
   $("#tp").textContent = `${live.tpm}/${live.tpa} · ${pct(live.tpm, live.tpa)}`;
   $("#ft").textContent = `${live.ftm}/${live.fta} · ${pct(live.ftm, live.fta)}`;
@@ -219,6 +235,11 @@ function act(a) {
   if (navigator.vibrate) navigator.vibrate(12);
   renderLive();
 }
+$("#mode").onclick = e => {
+  const b = e.target.closest("[data-mode]"); if (!b || b.dataset.mode === mode) return;
+  mode = b.dataset.mode; store(KEY_MODE, mode); renderLive();
+  toast(RULES[mode].label + " scoring" + (live.fgm ? " (this game re-scored)" : ""));
+};
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-a]"); if (b) act(b.dataset.a);
 });
@@ -256,7 +277,7 @@ $("#cancel").onclick = () => $("#dlg").close();
 $("#confirm").onclick = async () => {
   const g = { id: (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(16).slice(2)),
     date: $("#date").value || today(), name: $("#gname").value.trim(), folder: $("#fsel").value, upd: Date.now(), opp: $("#opp").value.trim(), notes: $("#notes").value.trim(),
-    result: res, us: $("#us").value === "" ? null : +$("#us").value, them: $("#them").value === "" ? null : +$("#them").value, stats: {...live}, ts: Date.now() };
+    result: res, us: $("#us").value === "" ? null : +$("#us").value, them: $("#them").value === "" ? null : +$("#them").value, stats: {...live}, mode, ts: Date.now() };
   games.unshift(g); store(KEY_GAMES, games); curF = g.folder || "all";
   live = {...BLANK}; hist = []; renderLive();
   $("#dlg").close();
@@ -272,7 +293,7 @@ const esc = s => String(s || "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&
 const gtitle = g => g.name || (g.opp ? "vs " + g.opp : "Game");
 const visible = () => curF === "all" ? games : games.filter(g => g.folder === curF);
 function totals(list) {
-  const t = {...BLANK, pts: 0}; list.forEach(g => { for (const k in BLANK) t[k] += g.stats[k] || 0; t.pts += pts(g.stats); }); return t;
+  const t = {...BLANK, pts: 0}; list.forEach(g => { for (const k in BLANK) t[k] += g.stats[k] || 0; t.pts += pts(g.stats, g.mode); }); return t;
 }
 function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), 1800); }
 function updateAct() {
@@ -281,6 +302,10 @@ function updateAct() {
   $("#pcount").textContent = picked.size + " selected";
   $("#mv").disabled = $("#dl").disabled = !picked.size;
   $("#hint").textContent = selMode ? "Tap games to select them, then Move or Delete." : "Tip: press and hold a game, then drag it onto a folder at the top.";
+}
+function seasonOuter(list) {
+  const m = new Set(list.map(g => g.mode === "pick" ? "pick" : "std"));
+  return m.size > 1 ? "Outer%" : m.has("pick") ? "2P%" : "3P%";
 }
 function renderGames() {
   if (curF !== "all" && !folders.some(f => f.id === curF)) curF = "all";
@@ -293,7 +318,7 @@ function renderGames() {
   $("#fact").innerHTML = cf ? `<button class="btn sm" id="fren">Rename</button><button class="btn sm" id="fdel" style="color:var(--miss);border-color:var(--miss)">Delete</button>` : "";
   $("#season").innerHTML = [
     [list.filter(g => g.result === "W").length + "-" + list.filter(g => g.result === "L").length, "Record"], [av(t.pts), "PPG"], [av(reb(t)), "RPG"], [av(t.ast), "APG"],
-    [pct(t.fgm, t.fga), "FG%"], [pct(t.tpm, t.tpa), "3P%"], [pct(t.ftm, t.fta), "FT%"], [av(t.stl + t.blk), "STL+BLK"]
+    [pct(t.fgm, t.fga), "FG%"], [pct(t.tpm, t.tpa), seasonOuter(list)], [pct(t.ftm, t.fta), "FT%"], [av(t.stl + t.blk), "STL+BLK"]
   ].map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join("");
   $("#log").innerHTML = n ? list.map(g => {
     const s = g.stats, d = new Date(g.date + "T12:00:00").toLocaleDateString(undefined, {month: "short", day: "numeric", year: "numeric"});
@@ -301,11 +326,11 @@ function renderGames() {
     return `<div class="card ${picked.has(g.id) ? "picked" : ""}" data-id="${g.id}">
       <div class="game"><div class="ck">${picked.has(g.id) ? "✓" : ""}</div>
       <div style="flex:1;min-width:0">${g.result ? `<span class="badge ${g.result}">${g.result}</span>` : ""}<b>${esc(gtitle(g))}</b>${g.us != null && g.them != null ? ` <small>${g.us}-${g.them}</small>` : ""}<br>
-      <small>${d}${g.name && g.opp ? " · vs " + esc(g.opp) : ""}${fo ? " · " + esc(fo.name) : ""} · ${s.fgm}/${s.fga} FG · ${reb(s)} reb · ${s.ast} ast</small></div><div class="big">${pts(s)}</div></div>
+      <small>${d}${g.name && g.opp ? " · vs " + esc(g.opp) : ""}${fo ? " · " + esc(fo.name) : ""} · ${s.fgm}/${s.fga} FG · ${reb(s)} reb · ${s.ast} ast</small></div><div class="big">${pts(s, g.mode)}</div></div>
       <div class="det"><table>
-        <tr><td>Points</td><td>${pts(s)}</td></tr>
+        <tr><td>Points</td><td>${pts(s, g.mode)}${g.mode === "pick" ? " (1s &amp; 2s)" : ""}</td></tr>
         <tr><td>FG</td><td>${s.fgm}/${s.fga} (${pct(s.fgm, s.fga)})</td></tr>
-        <tr><td>3PT</td><td>${s.tpm}/${s.tpa} (${pct(s.tpm, s.tpa)})</td></tr>
+        <tr><td>${outerName(g.mode)}</td><td>${s.tpm}/${s.tpa} (${pct(s.tpm, s.tpa)})</td></tr>
         <tr><td>FT</td><td>${s.ftm}/${s.fta} (${pct(s.ftm, s.fta)})</td></tr>
         <tr><td>Rebounds</td><td>${reb(s)} (${s.oreb} off, ${s.dreb} def)</td></tr>
         <tr><td>Assists / Steals / Blocks</td><td>${s.ast} / ${s.stl} / ${s.blk}</td></tr>
