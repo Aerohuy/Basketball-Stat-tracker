@@ -75,6 +75,26 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
 .sc{display:flex;gap:8px;align-items:center}.sc input{text-align:center}
 .badge{display:inline-block;min-width:22px;text-align:center;padding:0 6px;border-radius:6px;color:#fff;font-family:'Barlow Condensed';font-weight:700;font-size:16px;margin-right:6px}
 .badge.W{background:var(--made)}.badge.L{background:var(--miss)}
+.fbar{position:sticky;top:env(safe-area-inset-top,0px);z-index:6;background:var(--maple);margin:0 -12px;padding:10px 12px;display:flex;gap:8px;overflow-x:auto;border-bottom:2px solid var(--line);scrollbar-width:none}
+.chip{flex:none;height:42px;padding:0 16px;border-radius:21px;border:2px solid var(--ink);background:var(--card);font-weight:600;font-size:16px;white-space:nowrap}
+.chip.on{background:var(--ink);color:#fff}
+.chip.add{border-style:dashed}
+.chip.over{background:var(--paint);border-color:var(--paint);color:#fff;transform:scale(1.06)}
+.hd{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.hd .btn{margin-left:4px}
+.ck{width:28px;height:28px;border-radius:8px;border:2px solid var(--ink);flex:none;display:none;align-items:center;justify-content:center;background:#fffaf0;font-weight:700;color:#fff}
+.selmode .ck{display:flex}
+.card{-webkit-touch-callout:none}
+.card.picked{border-color:var(--paint);background:#dfe6fa}
+.card.picked .ck{background:var(--paint);border-color:var(--paint)}
+.card.lift{opacity:.4}
+.ghost{position:fixed;z-index:50;pointer-events:none;padding:10px 14px;border-radius:12px;background:var(--ink);color:#fff;font-weight:600;box-shadow:0 6px 18px rgba(0,0,0,.35);transform:translate(-50%,-130%)}
+.actbar{position:fixed;left:0;right:0;bottom:calc(60px + env(safe-area-inset-bottom,0px));z-index:8;background:var(--maple2);padding:8px 12px;display:none;gap:8px;align-items:center;border-top:2px solid var(--ink)}
+.selmode .actbar{display:flex}
+#mlist{display:grid;gap:8px;margin-bottom:8px}
+#toast{position:fixed;left:50%;bottom:calc(130px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:20px;font-weight:600;opacity:0;pointer-events:none;transition:opacity .2s;z-index:60;white-space:nowrap}
+#toast.on{opacity:1}
+select{font:inherit;width:100%;padding:13px 12px;border:2px solid var(--line);border-radius:12px;background:#fffaf0;color:var(--ink);margin-bottom:8px}
 .note{font-size:14px;color:var(--mute);line-height:1.45}
 code{background:#fffaf0;padding:1px 5px;border-radius:5px;user-select:text}
 pre{background:#fffaf0;border-radius:10px;padding:10px;overflow-x:auto;font-size:12px;user-select:text}
@@ -109,9 +129,11 @@ pre{background:#fffaf0;border-radius:10px;padding:10px;overflow-x:auto;font-size
 
 <!-- GAMES -->
 <section id="v-games" class="view">
-  <h1>Season</h1>
+  <div class="fbar" id="fbar"></div>
+  <div class="hd"><h1 id="ftitle">All games</h1><div id="fact"></div></div>
   <div class="avg" id="season"></div>
-  <h2>Game log</h2>
+  <div class="hd"><h2>Game log</h2><button class="btn sm" id="selbtn">Select</button></div>
+  <p class="note" id="hint">Tip: press and hold a game, then drag it onto a folder at the top.</p>
   <div id="log"></div>
 </section>
 
@@ -135,9 +157,14 @@ pre{background:#fffaf0;border-radius:10px;padding:10px;overflow-x:auto;font-size
   <button class="tab" data-v="acct">ACCOUNT</button>
 </nav>
 
+<div class="actbar" id="actbar"><b id="pcount" style="flex:1"></b><button class="btn sm" id="sa">All</button><button class="btn sm" id="mv">Move</button><button class="btn sm" id="dl" style="color:var(--miss);border-color:var(--miss)">Delete</button></div>
+<div id="toast"></div>
+<dialog id="mdlg"><h2 style="margin-top:0">Move to…</h2><div id="mlist"></div><button class="btn" id="mcancel" style="width:100%">Cancel</button></dialog>
 <dialog id="dlg">
   <h2 style="margin-top:0">Save this game</h2>
+  <input id="gname" placeholder="Game name (optional)" autocomplete="off">
   <input id="opp" placeholder="Opponent (optional)" autocomplete="off">
+  <select id="fsel"></select>
   <input id="date" type="date">
   <div class="wl" id="wl"><button data-r="W">WIN</button><button data-r="L">LOSS</button></div>
   <div class="sc"><input id="us" type="number" inputmode="numeric" placeholder="Our score"><input id="them" type="number" inputmode="numeric" placeholder="Their score"></div>
@@ -161,6 +188,8 @@ const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } cat
 let live = {...BLANK, ...load(KEY_LIVE, {})};
 let hist = [];
 let games = load(KEY_GAMES, []);
+const KEY_F = "bs_folders", KEY_DEL = "bs_deleted", KEY_DELF = "bs_deletedF";
+let folders = load(KEY_F, []), deleted = load(KEY_DEL, []), deletedF = load(KEY_DELF, []);
 
 const ACTIONS = {
   m2:{fgm:1,fga:1}, x2:{fga:1},
@@ -204,6 +233,7 @@ document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
   document.querySelectorAll(".tab").forEach(x => x.classList.toggle("on", x === t));
   document.querySelectorAll(".view").forEach(v => v.classList.toggle("on", v.id === "v-" + t.dataset.v));
   window.scrollTo(0, 0);
+  if (t.dataset.v !== "games") { selMode = false; picked.clear(); updateAct(); }
   if (t.dataset.v === "games") renderGames();
   if (t.dataset.v === "acct") renderAcct();
 });
@@ -212,7 +242,9 @@ document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
 const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
 $("#save").onclick = () => {
   if (!live.fga && !live.fta && !reb(live) && !live.ast && !live.stl && !live.blk && !live.tov && !live.pf) { alert("Nothing to save yet. Track some stats first."); return; }
-  $("#date").value = today(); $("#opp").value = ""; $("#notes").value = ""; $("#us").value = ""; $("#them").value = ""; setRes("");
+  $("#date").value = today(); $("#opp").value = ""; $("#notes").value = ""; $("#us").value = ""; $("#them").value = ""; setRes(""); $("#gname").value = "";
+  $("#fsel").innerHTML = `<option value="">No folder</option>` + folders.map(f => `<option value="${f.id}">${esc(f.name)}</option>`).join("");
+  $("#fsel").value = curF !== "all" ? curF : "";
   $("#dlg").showModal();
 };
 let res = "";
@@ -223,29 +255,53 @@ $("#us").oninput = autoRes; $("#them").oninput = autoRes;
 $("#cancel").onclick = () => $("#dlg").close();
 $("#confirm").onclick = async () => {
   const g = { id: (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(16).slice(2)),
-    date: $("#date").value || today(), opp: $("#opp").value.trim(), notes: $("#notes").value.trim(),
+    date: $("#date").value || today(), name: $("#gname").value.trim(), folder: $("#fsel").value, upd: Date.now(), opp: $("#opp").value.trim(), notes: $("#notes").value.trim(),
     result: res, us: $("#us").value === "" ? null : +$("#us").value, them: $("#them").value === "" ? null : +$("#them").value, stats: {...live}, ts: Date.now() };
-  games.unshift(g); store(KEY_GAMES, games);
+  games.unshift(g); store(KEY_GAMES, games); curF = g.folder || "all";
   live = {...BLANK}; hist = []; renderLive();
   $("#dlg").close();
   document.querySelector('.tab[data-v="games"]').click();
   pushGame(g);
 };
 
-/* games view */
+/* games view + folders */
+let curF = "all", selMode = false; const picked = new Set();
+const uid = () => crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(16).slice(2);
+const saveMeta = () => { store(KEY_F, folders); store(KEY_DEL, deleted); store(KEY_DELF, deletedF); };
+const esc = s => String(s || "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const gtitle = g => g.name || (g.opp ? "vs " + g.opp : "Game");
+const visible = () => curF === "all" ? games : games.filter(g => g.folder === curF);
 function totals(list) {
   const t = {...BLANK, pts: 0}; list.forEach(g => { for (const k in BLANK) t[k] += g.stats[k] || 0; t.pts += pts(g.stats); }); return t;
 }
+function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), 1800); }
+function updateAct() {
+  document.body.classList.toggle("selmode", selMode);
+  $("#selbtn").textContent = selMode ? "Done" : "Select";
+  $("#pcount").textContent = picked.size + " selected";
+  $("#mv").disabled = $("#dl").disabled = !picked.size;
+  $("#hint").textContent = selMode ? "Tap games to select them, then Move or Delete." : "Tip: press and hold a game, then drag it onto a folder at the top.";
+}
 function renderGames() {
-  const n = games.length, t = totals(games), av = v => n ? (v / n).toFixed(1) : "0.0";
+  if (curF !== "all" && !folders.some(f => f.id === curF)) curF = "all";
+  const list = visible(), n = list.length, t = totals(list), av = v => n ? (v / n).toFixed(1) : "0.0";
+  $("#fbar").innerHTML = `<button class="chip ${curF === "all" ? "on" : ""}" data-f="all">All games (${games.length})</button>`
+    + folders.map(f => `<button class="chip ${curF === f.id ? "on" : ""}" data-f="${f.id}">${esc(f.name)} (${games.filter(g => g.folder === f.id).length})</button>`).join("")
+    + `<button class="chip add" data-f="add">+ Folder</button>`;
+  const cf = folders.find(f => f.id === curF);
+  $("#ftitle").textContent = cf ? cf.name : "All games";
+  $("#fact").innerHTML = cf ? `<button class="btn sm" id="fren">Rename</button><button class="btn sm" id="fdel" style="color:var(--miss);border-color:var(--miss)">Delete</button>` : "";
   $("#season").innerHTML = [
-    [(games.filter(g => g.result === "W").length) + "-" + (games.filter(g => g.result === "L").length), "Record"], [av(t.pts), "PPG"], [av(reb(t)), "RPG"], [av(t.ast), "APG"],
+    [list.filter(g => g.result === "W").length + "-" + list.filter(g => g.result === "L").length, "Record"], [av(t.pts), "PPG"], [av(reb(t)), "RPG"], [av(t.ast), "APG"],
     [pct(t.fgm, t.fga), "FG%"], [pct(t.tpm, t.tpa), "3P%"], [pct(t.ftm, t.fta), "FT%"], [av(t.stl + t.blk), "STL+BLK"]
   ].map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join("");
-  $("#log").innerHTML = n ? games.map(g => {
+  $("#log").innerHTML = n ? list.map(g => {
     const s = g.stats, d = new Date(g.date + "T12:00:00").toLocaleDateString(undefined, {month: "short", day: "numeric", year: "numeric"});
-    return `<div class="card" data-id="${g.id}">
-      <div class="game"><div>${g.result ? `<span class="badge ${g.result}">${g.result}</span>` : ""}<b>${g.opp ? "vs " + esc(g.opp) : "Game"}</b>${g.us != null && g.them != null ? ` <small>${g.us}-${g.them}</small>` : ""}<br><small>${d} · ${s.fgm}/${s.fga} FG · ${reb(s)} reb · ${s.ast} ast</small></div><div class="big">${pts(s)}</div></div>
+    const fo = curF === "all" && g.folder ? folders.find(f => f.id === g.folder) : null;
+    return `<div class="card ${picked.has(g.id) ? "picked" : ""}" data-id="${g.id}">
+      <div class="game"><div class="ck">${picked.has(g.id) ? "✓" : ""}</div>
+      <div style="flex:1;min-width:0">${g.result ? `<span class="badge ${g.result}">${g.result}</span>` : ""}<b>${esc(gtitle(g))}</b>${g.us != null && g.them != null ? ` <small>${g.us}-${g.them}</small>` : ""}<br>
+      <small>${d}${g.name && g.opp ? " · vs " + esc(g.opp) : ""}${fo ? " · " + esc(fo.name) : ""} · ${s.fgm}/${s.fga} FG · ${reb(s)} reb · ${s.ast} ast</small></div><div class="big">${pts(s)}</div></div>
       <div class="det"><table>
         <tr><td>Points</td><td>${pts(s)}</td></tr>
         <tr><td>FG</td><td>${s.fgm}/${s.fga} (${pct(s.fgm, s.fga)})</td></tr>
@@ -255,17 +311,109 @@ function renderGames() {
         <tr><td>Assists / Steals / Blocks</td><td>${s.ast} / ${s.stl} / ${s.blk}</td></tr>
         <tr><td>Turnovers / Fouls</td><td>${s.tov} / ${s.pf}</td></tr></table>
         ${g.notes ? `<p class="note">${esc(g.notes)}</p>` : ""}
-        <button class="btn sm del" style="margin-top:8px;color:var(--miss);border-color:var(--miss)">Delete game</button></div></div>`;
-  }).join("") : `<div class="empty">No games yet. Track a game, then tap Save game.</div>`;
+        <div class="bar"><button class="btn sm ren">Rename</button><button class="btn sm mov">Move</button><button class="btn sm del" style="color:var(--miss);border-color:var(--miss)">Delete</button></div></div></div>`;
+  }).join("") : `<div class="empty">${curF === "all" ? "No games yet. Track a game, then tap Save game." : "This folder is empty. Drag games here or use Select, then Move."}</div>`;
+  updateAct();
 }
-const esc = s => String(s || "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
-$("#log").onclick = e => {
-  const card = e.target.closest(".card"); if (!card) return;
-  if (e.target.closest(".del")) {
-    if (!confirm("Delete this game for good?")) return;
-    const id = card.dataset.id; games = games.filter(g => g.id !== id); store(KEY_GAMES, games); renderGames(); dropGame(id);
-  } else card.querySelector(".det").classList.toggle("open");
+function newFolder() {
+  const n = (prompt("Folder name") || "").trim(); if (!n) return null;
+  const f = {id: uid(), name: n}; folders.push(f); saveMeta(); pushMeta(); return f;
+}
+function editGame(id, patch) {
+  const g = games.find(x => x.id === id); if (!g) return;
+  Object.assign(g, patch, {upd: Date.now()}); store(KEY_GAMES, games); pushGame(g); renderGames();
+}
+function moveGames(ids, fid) {
+  const f = folders.find(x => x.id === fid);
+  games.forEach(g => { if (ids.includes(g.id)) { g.folder = fid; g.upd = Date.now(); pushGame(g); } });
+  store(KEY_GAMES, games); picked.clear(); selMode = false; renderGames();
+  toast(`Moved ${ids.length} to ${f ? f.name : "All games"}`);
+}
+function deleteGames(ids) {
+  if (!ids.length || !confirm(`Delete ${ids.length} game${ids.length > 1 ? "s" : ""} for good?`)) return;
+  games = games.filter(g => !ids.includes(g.id)); ids.forEach(id => deleted.push(id));
+  store(KEY_GAMES, games); saveMeta(); picked.clear(); renderGames();
+  if (user) { sb.from("games").delete().in("id", ids); pushMeta(); }
+}
+let moving = [];
+function openMove(ids) {
+  moving = ids;
+  $("#mlist").innerHTML = `<button class="btn" data-m="">No folder (All games)</button>` + folders.map(f => `<button class="btn" data-m="${f.id}">${esc(f.name)}</button>`).join("") + `<button class="btn pri" data-m="__new">+ New folder</button>`;
+  $("#mdlg").showModal();
+}
+$("#mlist").onclick = e => {
+  const b = e.target.closest("[data-m]"); if (!b) return; let fid = b.dataset.m;
+  if (fid === "__new") { const f = newFolder(); if (!f) return; fid = f.id; }
+  $("#mdlg").close(); moveGames(moving, fid);
 };
+$("#mcancel").onclick = () => $("#mdlg").close();
+
+let justDragged = false;
+$("#log").addEventListener("click", e => {
+  if (justDragged) return;
+  const card = e.target.closest(".card"); if (!card) return; const id = card.dataset.id;
+  if (e.target.closest(".del")) return deleteGames([id]);
+  if (e.target.closest(".ren")) { const g = games.find(x => x.id === id); const nm = prompt("Game name", g.name || ""); if (nm !== null) editGame(id, {name: nm.trim()}); return; }
+  if (e.target.closest(".mov")) return openMove([id]);
+  if (selMode) { picked.has(id) ? picked.delete(id) : picked.add(id); renderGames(); return; }
+  card.querySelector(".det").classList.toggle("open");
+});
+$("#fbar").onclick = e => {
+  const c = e.target.closest(".chip"); if (!c || justDragged) return;
+  if (c.dataset.f === "add") { const f = newFolder(); if (f) curF = f.id; } else curF = c.dataset.f;
+  picked.clear(); renderGames();
+};
+$("#fact").onclick = e => {
+  const f = folders.find(x => x.id === curF); if (!f) return;
+  if (e.target.id === "fren") { const n = (prompt("Folder name", f.name) || "").trim(); if (n) { f.name = n; saveMeta(); pushMeta(); renderGames(); } }
+  if (e.target.id === "fdel") {
+    if (!confirm("Delete this folder? Its games stay in All games.")) return;
+    games.forEach(g => { if (g.folder === curF) { g.folder = ""; g.upd = Date.now(); pushGame(g); } });
+    folders = folders.filter(x => x.id !== curF); deletedF.push(curF); curF = "all";
+    store(KEY_GAMES, games); saveMeta(); pushMeta(); renderGames();
+  }
+};
+$("#selbtn").onclick = () => { selMode = !selMode; picked.clear(); renderGames(); };
+$("#sa").onclick = () => { visible().forEach(g => picked.add(g.id)); renderGames(); };
+$("#mv").onclick = () => openMove([...picked]);
+$("#dl").onclick = () => deleteGames([...picked]);
+
+/* press-and-hold drag onto a folder chip (works with finger or mouse) */
+let pend = null, drag = null;
+$("#log").addEventListener("pointerdown", e => {
+  const card = e.target.closest(".card"); if (!card || e.target.closest("button")) return;
+  const id = card.dataset.id, x = e.clientX, y = e.clientY;
+  clearTimeout(pend && pend.t);
+  pend = { x, y, t: setTimeout(() => {
+    const ids = selMode && picked.has(id) ? [...picked] : [id];
+    const g = games.find(q => q.id === id), gh = document.createElement("div");
+    gh.className = "ghost"; gh.textContent = ids.length > 1 ? ids.length + " games" : gtitle(g);
+    document.body.appendChild(gh); card.classList.add("lift");
+    drag = { ids, gh, card }; place(x, y); if (navigator.vibrate) navigator.vibrate(20);
+  }, 350) };
+});
+function place(x, y) {
+  drag.gh.style.left = x + "px"; drag.gh.style.top = y + "px";
+  document.querySelectorAll(".chip.over").forEach(c => c.classList.remove("over"));
+  const c = document.elementFromPoint(x, y); const chip = c && c.closest(".chip[data-f]");
+  if (chip && chip.dataset.f !== "add") chip.classList.add("over");
+}
+document.addEventListener("pointermove", e => {
+  if (drag) return place(e.clientX, e.clientY);
+  if (pend && Math.hypot(e.clientX - pend.x, e.clientY - pend.y) > 10) { clearTimeout(pend.t); pend = null; }
+});
+document.addEventListener("touchmove", e => { if (drag) e.preventDefault(); }, {passive: false});
+function endDrag(e, drop) {
+  if (pend) { clearTimeout(pend.t); pend = null; }
+  if (!drag) return;
+  const c = drop && document.elementFromPoint(e.clientX, e.clientY), chip = c && c.closest(".chip[data-f]");
+  const d = drag; drag = null; d.gh.remove(); d.card.classList.remove("lift");
+  document.querySelectorAll(".chip.over").forEach(x => x.classList.remove("over"));
+  justDragged = true; setTimeout(() => justDragged = false, 80);
+  if (chip && chip.dataset.f !== "add") moveGames(d.ids, chip.dataset.f === "all" ? "" : chip.dataset.f);
+}
+document.addEventListener("pointerup", e => endDrag(e, true));
+document.addEventListener("pointercancel", e => endDrag(e, false));
 
 /* backup */
 $("#exp").onclick = () => {
@@ -279,7 +427,7 @@ $("#file").onchange = async e => {
   try {
     const arr = JSON.parse(await f.text()); if (!Array.isArray(arr)) throw 0;
     const have = new Set(games.map(g => g.id)); let add = 0;
-    arr.forEach(g => { if (g && g.id && g.stats && !have.has(g.id)) { games.push(g); add++; pushGame(g); } });
+    arr.forEach(g => { if (g && g.id && g.stats && !have.has(g.id)) { if (!folders.some(f => f.id === g.folder)) g.folder = ""; games.push(g); add++; pushGame(g); } });
     games.sort((a, b) => (b.date + b.ts).localeCompare(a.date + a.ts)); store(KEY_GAMES, games);
     alert(`Imported ${add} game${add === 1 ? "" : "s"}.`);
   } catch { alert("That file isn’t a Box Score export."); }
@@ -296,19 +444,31 @@ async function pushGame(g) {
   const { error } = await sb.from("games").upsert({ id: g.id, user_id: user.id, data: g });
   if (error) syncMsg = "Sync failed: " + error.message;
 }
-async function dropGame(id) { if (user) await sb.from("games").delete().eq("id", id); }
+const metaId = () => "__meta__" + user.id;   // one extra row holds folders + deleted-game list
+async function pushMeta() { if (user) await sb.from("games").upsert({ id: metaId(), user_id: user.id, data: { folders, deleted, deletedF } }); }
 async function syncAll() {
   if (!user) return;
   syncMsg = "Syncing…"; renderAcct();
   const { data, error } = await sb.from("games").select("id,data");
   if (error) { syncMsg = "Sync failed: " + error.message; renderAcct(); return; }
-  const cloud = new Map(data.map(r => [r.id, r.data])), local = new Map(games.map(g => [g.id, g]));
-  const up = [];
-  local.forEach((g, id) => { if (!cloud.has(id)) up.push({ id, user_id: user.id, data: g }); });
-  if (up.length) await sb.from("games").upsert(up);
+  const mr = data.find(r => r.id === metaId()), m = mr ? mr.data : {};
+  (m.deleted || []).forEach(id => { if (!deleted.includes(id)) deleted.push(id); });
+  (m.deletedF || []).forEach(id => { if (!deletedF.includes(id)) deletedF.push(id); });
+  (m.folders || []).forEach(f => { if (!folders.some(x => x.id === f.id)) folders.push(f); });
+  folders = folders.filter(f => !deletedF.includes(f.id));
+  const cloud = new Map(data.filter(r => r.id !== metaId()).map(r => [r.id, r.data]));
+  const gone = [...cloud.keys()].filter(id => deleted.includes(id));
+  if (gone.length) { await sb.from("games").delete().in("id", gone); gone.forEach(id => cloud.delete(id)); }
+  const local = new Map(games.filter(g => !deleted.includes(g.id)).map(g => [g.id, g])), up = [];
+  local.forEach((g, id) => {
+    const c = cloud.get(id), row = { id, user_id: user.id, data: g };
+    if (!c) up.push(row);
+    else { const lu = g.upd || g.ts || 0, cu = c.upd || c.ts || 0; if (lu > cu) up.push(row); else if (cu > lu) local.set(id, c); }
+  });
   cloud.forEach((g, id) => { if (!local.has(id)) local.set(id, g); });
+  if (up.length) await sb.from("games").upsert(up);
   games = [...local.values()].sort((a, b) => (b.date + b.ts).localeCompare(a.date + a.ts));
-  store(KEY_GAMES, games);
+  store(KEY_GAMES, games); saveMeta(); await pushMeta();
   syncMsg = "Synced " + new Date().toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
   renderAcct(); renderGames();
 }
