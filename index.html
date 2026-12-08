@@ -94,7 +94,7 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
 .chip.on{background:var(--ink);color:#fff}
 .chip.add{border-style:dashed}
 .chip.over{background:var(--paint);border-color:var(--paint);color:#fff;transform:scale(1.06)}
-.hd{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.hd{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 .hd .btn{margin-left:4px}
 .ck{width:28px;height:28px;border-radius:8px;border:2px solid var(--ink);flex:none;display:none;align-items:center;justify-content:center;background:#fffaf0;font-weight:700;color:#fff}
 .selmode .ck{display:flex}
@@ -222,8 +222,8 @@ const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } cat
 let live = {...BLANK, ...load(KEY_LIVE, {})};
 let hist = [];
 let games = load(KEY_GAMES, []);
-const KEY_F = "bs_folders", KEY_DEL = "bs_deleted", KEY_DELF = "bs_deletedF";
-let folders = load(KEY_F, []), deleted = load(KEY_DEL, []), deletedF = load(KEY_DELF, []);
+const KEY_F = "bs_folders", KEY_DEL = "bs_deleted", KEY_DELF = "bs_deletedF", KEY_FO = "bs_forder_ts";
+let folders = load(KEY_F, []), deleted = load(KEY_DEL, []), deletedF = load(KEY_DELF, []), forderTs = load(KEY_FO, 0);
 
 const ACTIONS = {
   m2:{fgm:1,fga:1}, x2:{fga:1},
@@ -315,7 +315,7 @@ $("#confirm").onclick = async () => {
 /* games view + folders */
 let curF = "all", selMode = false; const picked = new Set();
 const uid = () => crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(16).slice(2);
-const saveMeta = () => { store(KEY_F, folders); store(KEY_DEL, deleted); store(KEY_DELF, deletedF); };
+const saveMeta = () => { store(KEY_F, folders); store(KEY_DEL, deleted); store(KEY_DELF, deletedF); store(KEY_FO, forderTs); };
 const esc = s => String(s || "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 const gtitle = g => g.name || (g.opp ? "vs " + g.opp : "Game");
 const visible = () => curF === "all" ? games : games.filter(g => g.folder === curF);
@@ -338,7 +338,8 @@ function renderGames() {
     + `<button class="chip add" data-f="add">+ Folder</button>`;
   const cf = folders.find(f => f.id === curF);
   $("#ftitle").textContent = cf ? cf.name : "All games";
-  $("#fact").innerHTML = cf ? `<button class="btn sm" id="fren">Rename</button><button class="btn sm" id="fdel" style="color:var(--miss);border-color:var(--miss)">Delete</button>` : "";
+  const fi = folders.findIndex(f => f.id === curF);
+  $("#fact").innerHTML = cf ? `<button class="btn sm" id="fl" aria-label="Move folder left" ${fi === 0 ? "disabled" : ""}>◀</button><button class="btn sm" id="fr" aria-label="Move folder right" ${fi === folders.length - 1 ? "disabled" : ""}>▶</button><button class="btn sm" id="fren">Rename</button><button class="btn sm" id="fdel" style="color:var(--miss);border-color:var(--miss)">Delete</button>` : "";
   $("#season").innerHTML = [
     [list.filter(g => g.result === "W").length + "-" + list.filter(g => g.result === "L").length, "Record"], [av(t.pts), "PPG"], [av(reb(t)), "RPG"], [av(t.ast), "APG"],
     [pct(t.fgm, t.fga), "FG%"], [pct(t.tpm, t.tpa), "3P%"], [pct(t.ftm, t.fta), "FT%"], [av(t.stl + t.blk), "STL+BLK"]
@@ -467,6 +468,11 @@ $("#fbar").onclick = e => {
 };
 $("#fact").onclick = e => {
   const f = folders.find(x => x.id === curF); if (!f) return;
+  if (e.target.id === "fl" || e.target.id === "fr") {
+    const i = folders.findIndex(x => x.id === curF), j = i + (e.target.id === "fl" ? -1 : 1);
+    if (j < 0 || j >= folders.length) return;
+    [folders[i], folders[j]] = [folders[j], folders[i]]; forderTs = Date.now(); saveMeta(); pushMeta(); renderGames(); return;
+  }
   if (e.target.id === "fren") { const n = (prompt("Folder name", f.name) || "").trim(); if (n) { f.name = n; saveMeta(); pushMeta(); renderGames(); } }
   if (e.target.id === "fdel") {
     if (!confirm("Delete this folder? Its games stay in All games.")) return;
@@ -548,7 +554,7 @@ async function pushGame(g) {
   if (error) syncMsg = "Sync failed: " + error.message;
 }
 const metaId = () => "__meta__" + user.id;   // one extra row holds folders + deleted-game list
-async function pushMeta() { if (user) await sb.from("games").upsert({ id: metaId(), user_id: user.id, data: { folders, deleted, deletedF } }); }
+async function pushMeta() { if (user) await sb.from("games").upsert({ id: metaId(), user_id: user.id, data: { folders, deleted, deletedF, forderTs } }); }
 async function syncAll() {
   if (!user) return;
   syncMsg = "Syncing…"; renderAcct();
@@ -559,6 +565,10 @@ async function syncAll() {
   (m.deletedF || []).forEach(id => { if (!deletedF.includes(id)) deletedF.push(id); });
   (m.folders || []).forEach(f => { if (!folders.some(x => x.id === f.id)) folders.push(f); });
   folders = folders.filter(f => !deletedF.includes(f.id));
+  if (m.folders && (m.forderTs || 0) > forderTs) {   // another device reordered folders more recently
+    const ix = id => { const i = m.folders.findIndex(f => f.id === id); return i < 0 ? 1e9 : i; };
+    folders.sort((a, b) => ix(a.id) - ix(b.id)); forderTs = m.forderTs;
+  }
   const cloud = new Map(data.filter(r => r.id !== metaId()).map(r => [r.id, r.data]));
   const gone = [...cloud.keys()].filter(id => deleted.includes(id));
   if (gone.length) { await sb.from("games").delete().in("id", gone); gone.forEach(id => cloud.delete(id)); }
