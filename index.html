@@ -152,6 +152,12 @@ pre{background:#fffaf0;border-radius:10px;padding:10px;overflow-x:auto;font-size
 <section id="v-games" class="view">
   <div class="fbar" id="fbar"></div>
   <div class="hd"><h1 id="ftitle">All games</h1><div id="fact"></div></div>
+  <select id="sfilter" aria-label="Season stats scoring filter" style="margin:8px 0">
+    <option value="std">Stats: 2s &amp; 3s games</option>
+    <option value="pick">Stats: 1s &amp; 2s games</option>
+    <option value="ones">Stats: All 1s games</option>
+    <option value="all">Stats: All games</option>
+  </select>
   <div class="avg" id="season"></div>
   <div class="hd"><h2>Game log</h2><button class="btn sm" id="selbtn">Select</button></div>
   <p class="note" id="hint">Tip: press and hold a game, then drag it onto a folder at the top.</p>
@@ -349,12 +355,16 @@ $("#confirm").onclick = async () => {
 };
 
 /* games view + folders */
+document.addEventListener("change", e => { if (e.target.id === "sfilter") { sfilter = e.target.value; store(KEY_SF, sfilter); renderGames(); } });
 let curF = "all", selMode = false; const picked = new Set();
 const uid = () => crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(16).slice(2);
 const saveMeta = () => { store(KEY_F, folders); store(KEY_DEL, deleted); store(KEY_DELF, deletedF); store(KEY_FO, forderTs); };
 const esc = s => String(s || "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 const gtitle = g => g.name || (g.opp ? "vs " + g.opp : "Game");
 const visible = () => curF === "all" ? games : games.filter(g => g.folder === curF);
+const KEY_SF = "bs_sfilter";
+let sfilter = load(KEY_SF, "std"); if (!["std", "pick", "ones", "all"].includes(sfilter)) sfilter = "std";
+const gtype = g => g.mode === "pick" ? (g.ones ? "ones" : "pick") : "std";
 function totals(list) {
   const t = {...BLANK, pts: 0, rebG: 0, astG: 0};
   list.forEach(g => {
@@ -374,7 +384,8 @@ function updateAct() {
 }
 function renderGames() {
   if (curF !== "all" && !folders.some(f => f.id === curF)) curF = "all";
-  const list = visible(), n = list.length, t = totals(list), av = v => n ? (v / n).toFixed(1) : "0.0";
+  const list = visible(), sl = sfilter === "all" ? list : list.filter(g => gtype(g) === sfilter), n = sl.length, t = totals(sl), av = v => n ? (v / n).toFixed(1) : "0.0";
+  $("#sfilter").value = sfilter;
   $("#fbar").innerHTML = `<button class="chip ${curF === "all" ? "on" : ""}" data-f="all">All games (${games.length})</button>`
     + folders.map(f => `<button class="chip ${curF === f.id ? "on" : ""}" data-f="${f.id}">${esc(f.name)} (${games.filter(g => g.folder === f.id).length})</button>`).join("")
     + `<button class="chip add" data-f="add">+ Folder</button>`;
@@ -383,7 +394,7 @@ function renderGames() {
   const fi = folders.findIndex(f => f.id === curF);
   $("#fact").innerHTML = cf ? `<button class="btn sm" id="fl" aria-label="Move folder left" ${fi === 0 ? "disabled" : ""}>◀</button><button class="btn sm" id="fr" aria-label="Move folder right" ${fi === folders.length - 1 ? "disabled" : ""}>▶</button><button class="btn sm" id="fren">Rename</button><button class="btn sm" id="fdel" style="color:var(--miss);border-color:var(--miss)">Delete</button>` : "";
   $("#season").innerHTML = [
-    [list.filter(g => g.result === "W").length + "-" + list.filter(g => g.result === "L").length, "Record"], [av(t.pts), "PPG"], [t.rebG ? (reb(t) / t.rebG).toFixed(1) : "0.0", "RPG"], [t.astG ? (t.ast / t.astG).toFixed(1) : "0.0", "APG"],
+    [sl.filter(g => g.result === "W").length + "-" + sl.filter(g => g.result === "L").length, "Record"], [av(t.pts), "PPG"], [t.rebG ? (reb(t) / t.rebG).toFixed(1) : "0.0", "RPG"], [t.astG ? (t.ast / t.astG).toFixed(1) : "0.0", "APG"],
     [pct(t.fgm, t.fga), "FG%"], [pct(t.tpm, t.tpa), "3P%"], [pct(t.ftm, t.fta), "FT%"], [av(t.stl + t.blk), "STL+BLK"]
   ].map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join("");
   $("#log").innerHTML = n ? list.map(g => {
@@ -623,7 +634,7 @@ document.addEventListener("pointerup", e => endDrag(e, true));
 document.addEventListener("pointercancel", e => endDrag(e, false));
 
 /* reload to the newest version */
-const APP_VERSION = "2026-12-08f";
+const APP_VERSION = "2026-12-08g";
 $("#ver").textContent = "Version " + APP_VERSION + ".";
 $("#reload").onclick = reloadApp;
 async function reloadApp() {
