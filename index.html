@@ -397,7 +397,7 @@ function renderGames() {
     [sl.filter(g => g.result === "W").length + "-" + sl.filter(g => g.result === "L").length, "Record"], [av(t.pts), "PPG"], [t.rebG ? (reb(t) / t.rebG).toFixed(1) : "0.0", "RPG"], [t.astG ? (t.ast / t.astG).toFixed(1) : "0.0", "APG"],
     [pct(t.fgm, t.fga), "FG%"], [pct(t.tpm, t.tpa), "3P%"], [pct(t.ftm, t.fta), "FT%"], [av(t.stl + t.blk), "STL+BLK"]
   ].map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join("");
-  $("#log").innerHTML = n ? list.map(g => {
+  $("#log").innerHTML = n ? sl.map(g => {
     const s = g.stats, d = new Date(g.date + "T12:00:00").toLocaleDateString(undefined, {month: "short", day: "numeric", year: "numeric"});
     const fo = curF === "all" && g.folder ? folders.find(f => f.id === g.folder) : null;
     return `<div class="card ${picked.has(g.id) ? "picked" : ""}" data-id="${g.id}">
@@ -414,7 +414,7 @@ function renderGames() {
         <tr><td>Turnovers / Fouls</td><td>${s.tov} / ${s.pf}</td></tr></table>
         ${g.notes ? `<p class="note">${esc(g.notes)}</p>` : ""}
         <div class="bar"><button class="btn sm edt">Edit</button><button class="btn sm ren">Rename</button><button class="btn sm mov">Move</button><button class="btn sm scr">Scoring</button><button class="btn sm shr">Share</button><button class="btn sm del" style="color:var(--miss);border-color:var(--miss)">Delete</button></div></div></div>`;
-  }).join("") : `<div class="empty">${curF === "all" ? "No games yet. Track a game, then tap Save game." : "This folder is empty. Drag games here or use Select, then Move."}</div>`;
+  }).join("") : list.length ? `<div class="empty">No games match this filter. Change the dropdown above to see the rest.</div>` : `<div class="empty">${curF === "all" ? "No games yet. Track a game, then tap Save game." : "This folder is empty. Drag games here or use Select, then Move."}</div>`;
   updateAct();
 }
 function newFolder() {
@@ -591,7 +591,7 @@ $("#fact").onclick = e => {
   }
 };
 $("#selbtn").onclick = () => { selMode = !selMode; picked.clear(); renderGames(); };
-$("#sa").onclick = () => { visible().forEach(g => picked.add(g.id)); renderGames(); };
+$("#sa").onclick = () => { visible().filter(g => sfilter === "all" || gtype(g) === sfilter).forEach(g => picked.add(g.id)); renderGames(); };
 $("#mv").onclick = () => openMove([...picked]);
 $("#sc").onclick = () => openScoring([...picked]);
 $("#dl").onclick = () => deleteGames([...picked]);
@@ -634,7 +634,7 @@ document.addEventListener("pointerup", e => endDrag(e, true));
 document.addEventListener("pointercancel", e => endDrag(e, false));
 
 /* reload to the newest version */
-const APP_VERSION = "2026-12-08g";
+const APP_VERSION = "2026-12-08h";
 $("#ver").textContent = "Version " + APP_VERSION + ".";
 $("#reload").onclick = reloadApp;
 async function reloadApp() {
