@@ -218,6 +218,14 @@ pre{background:#fffaf0;border-radius:10px;padding:10px;overflow-x:auto;font-size
   <div class="msg" id="emsg" style="color:var(--miss)"></div>
   <div class="bar"><button class="btn" id="ecancel">Cancel</button><button class="btn pri" id="esave">Save changes</button></div>
 </dialog>
+<dialog id="lsdlg">
+  <h2 style="margin-top:0">Share this game</h2>
+  <input id="lstitle" placeholder="Title (optional)" autocomplete="off">
+  <input id="lsopp" placeholder="Opponent (optional)" autocomplete="off">
+  <div class="wl" id="lswl"><button data-r="W">WIN</button><button data-r="L">LOSS</button></div>
+  <div class="sc"><input id="lsus" type="number" inputmode="numeric" placeholder="Our score"><input id="lsthem" type="number" inputmode="numeric" placeholder="Their score"></div>
+  <div class="bar"><button class="btn" id="lscancel">Cancel</button><button class="btn pri" id="lsgo">Share</button></div>
+</dialog>
 <dialog id="dlg">
   <h2 style="margin-top:0">Save this game</h2>
   <input id="gname" placeholder="Game name (optional)" autocomplete="off">
@@ -302,9 +310,8 @@ $("#mode").onclick = e => {
 document.addEventListener("click", e => {
   if (e.target.closest("[data-share]")) {
     if (!live.fga && !live.fta && !reb(live) && !live.ast && !live.stl && !live.blk && !live.tov && !live.pf) { toast("Track some stats first"); return; }
-    const t = prompt("Title for the shared image (optional)", "");
-    if (t === null) return;
-    shareGame(null, {id: "live", date: today(), name: t.trim(), opp: "", notes: "", result: "", us: null, them: null, stats: {...live}, mode, ts: Date.now()});
+    $("#lstitle").value = ""; $("#lsopp").value = ""; $("#lsus").value = ""; $("#lsthem").value = ""; setLsRes("");
+    $("#lsdlg").showModal();
     return;
   }
   const b = e.target.closest("[data-a]"); if (b) act(b.dataset.a);
@@ -342,6 +349,19 @@ document.querySelectorAll("#wl button").forEach(b => b.onclick = () => setRes(re
 const autoRes = () => { const u = $("#us").value, t = $("#them").value; if (u !== "" && t !== "" && +u !== +t) setRes(+u > +t ? "W" : "L"); };
 $("#us").oninput = autoRes; $("#them").oninput = autoRes;
 $("#cancel").onclick = () => $("#dlg").close();
+let lsRes = "";
+const setLsRes = r => { lsRes = r; document.querySelectorAll("#lswl button").forEach(b => b.classList.toggle("on", b.dataset.r === r)); };
+document.querySelectorAll("#lswl button").forEach(b => b.onclick = () => setLsRes(lsRes === b.dataset.r ? "" : b.dataset.r));
+const lsAuto = () => { const u = $("#lsus").value, t = $("#lsthem").value; if (u !== "" && t !== "" && +u !== +t) setLsRes(+u > +t ? "W" : "L"); };
+$("#lsus").oninput = lsAuto; $("#lsthem").oninput = lsAuto;
+$("#lscancel").onclick = () => $("#lsdlg").close();
+$("#lsgo").onclick = () => {
+  const us = $("#lsus").value, them = $("#lsthem").value;
+  $("#lsdlg").close();
+  shareGame(null, {id: "live", date: today(), name: $("#lstitle").value.trim(), opp: $("#lsopp").value.trim(), notes: "", result: lsRes,
+    us: us === "" ? null : +us, them: them === "" ? null : +them, stats: {...live}, mode, ts: Date.now()});
+};
+
 $("#confirm").onclick = async () => {
   const g = { id: (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(16).slice(2)),
     date: $("#date").value || today(), name: $("#gname").value.trim(), folder: $("#fsel").value, upd: Date.now(), opp: $("#opp").value.trim(), notes: $("#notes").value.trim(),
